@@ -1,65 +1,111 @@
-import Image from "next/image";
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/server";
+import { format } from "date-fns";
+import { ja } from "date-fns/locale";
 
-export default function Home() {
+export default async function Home() {
+  // #region agent log
+  fetch('http://127.0.0.1:7243/ingest/cb689409-8f9d-4c47-a128-603419d86fbf',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'app/page.tsx:6',message:'Home component entry',data:{hasUrl:!!process.env.NEXT_PUBLIC_SUPABASE_URL,hasKey:!!process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'A,B,C'})}).catch(()=>{});
+  // #endregion
+  const supabase = await createClient();
+  // #region agent log
+  fetch('http://127.0.0.1:7243/ingest/cb689409-8f9d-4c47-a128-603419d86fbf',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({location:'app/page.tsx:10',message:'after createClient success',data:{clientCreated:!!supabase},timestamp:Date.now(),sessionId:'debug-session',runId:'run1',hypothesisId:'C'})}).catch(()=>{});
+  // #endregion
+  
+  // 予約可能期間: 今日から1週間後まで（1週間前まで予約可能）
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const oneWeekLater = new Date();
+  oneWeekLater.setDate(today.getDate() + 7);
+  oneWeekLater.setHours(23, 59, 59, 999);
+  
+  const { data: showings, error } = await supabase
+    .from("showings")
+    .select(`
+      *,
+      movie:movies(*),
+      screen:screens(*)
+    `)
+    .gte("showing_date", format(today, "yyyy-MM-dd"))
+    .lte("showing_date", format(oneWeekLater, "yyyy-MM-dd"))
+    .order("showing_date", { ascending: true })
+    .order("showing_time", { ascending: true });
+
+  if (error) {
+    console.error("Error fetching showings:", error);
+  }
+
+  // 日付ごとにグループ化
+  const showingsByDate = showings?.reduce((acc, showing) => {
+    const date = showing.showing_date;
+    if (!acc[date]) {
+      acc[date] = [];
+    }
+    acc[date].push(showing);
+    return acc;
+  }, {} as Record<string, typeof showings>);
+
   return (
-    <div className="flex min-h-screen items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex min-h-screen w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="mb-8">
+        <h2 className="text-3xl font-bold text-gray-900 mb-2">
+          上映スケジュール
+        </h2>
+        <p className="text-gray-600">
+          1週間先までの上映スケジュールを表示しています
+        </p>
+      </div>
+
+      {!showings || showings.length === 0 ? (
+        <div className="text-center py-12">
+          <p className="text-gray-500 text-lg">
+            現在、上映スケジュールがありません
           </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+          <Link
+            href="/admin"
+            className="mt-4 inline-block text-blue-600 hover:text-blue-800"
           >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+            管理者ページで上映を追加する
+          </Link>
         </div>
-      </main>
+      ) : (
+        <div className="space-y-8">
+          {Object.entries(showingsByDate || {}).map(([date, dateShowings]) => (
+            <div key={date} className="bg-white rounded-lg shadow p-6">
+              <h3 className="text-xl font-semibold text-gray-900 mb-4">
+                {format(new Date(date), "yyyy年MM月dd日 (E)", { locale: ja })}
+              </h3>
+              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                {dateShowings.map((showing: any) => (
+                  <Link
+                    key={showing.id}
+                    href={`/reserve/${showing.id}`}
+                    className="block p-4 border border-gray-200 rounded-lg hover:border-blue-500 hover:shadow-md transition-all"
+                  >
+                    <div className="flex justify-between items-start mb-2">
+                      <h4 className="text-lg font-semibold text-gray-900">
+                        {showing.movie?.title || "タイトル不明"}
+                      </h4>
+                      <span className="text-sm text-gray-500">
+                        {showing.showing_time}
+                      </span>
+                    </div>
+                    <div className="text-sm text-gray-600 space-y-1">
+                      <p>スクリーン: {showing.screen?.name || "不明"}</p>
+                      <p>
+                        残席: {showing.available_seats} / {showing.screen?.total_seats || 0}
+                      </p>
+                      <p className="text-lg font-semibold text-blue-600 mt-2">
+                        ¥{Number(showing.price).toLocaleString()}
+                      </p>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
